@@ -378,65 +378,196 @@ def _kill_node(node) -> None:
         pass
 
 
-class TVBoard:
+def _strip(cx, cy, w, h, color, opacity=1.0):
+    """Top-left attached tinted image strip (no fallback) or None."""
+    try:
+        return bs.newnode('image', attrs={
+            'texture': bs.gettexture('white'), 'color': color,
+            'attach': 'topLeft', 'position': (cx, cy), 'scale': (w, h),
+            'opacity': opacity})
+    except Exception:
+        return None
 
-    L, Y0 = 14, -92
-    GOLD = (1.0, 0.82, 0.2)
-    NAVY = (0.03, 0.06, 0.16)
-    WHITE_BOX = (0.95, 0.95, 0.98)
+
+def _mix(c1, c2, t):
+    return (c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t,
+            c1[2] + (c2[2] - c1[2]) * t)
+
+
+class _Grad:
+    """Vertical colour gradient block (gives the 3D / glossy look).
+    Falls back to a flat rectangle if tinted images are not available."""
+
+    def __init__(self, cx, cy, w, h, top, bottom, n=4, opacity=1.0) -> None:
+        self.nodes = []
+        self.items = []
+        self.flat = None
+        self.n = n
+        sh = h / float(n)
+        for i in range(n):
+            y = cy + h / 2 - sh * (i + 0.5)
+            node = _strip(cx, y, w, sh + 0.8,
+                          _mix(top, bottom, i / float(max(1, n - 1))), opacity)
+            if node is None:
+                break
+            self.nodes.append(node)
+            self.items.append((node, (cx, y)))
+        if not self.nodes:
+            self.flat = _Rect(cx, cy, w, h, _mix(top, bottom, 0.5), opacity)
+            self.items = list(self.flat.items)
+
+    def set_pair(self, top, bottom) -> None:
+        try:
+            if self.flat is not None:
+                self.flat.set_color(_mix(top, bottom, 0.5))
+                return
+            for i, node in enumerate(self.nodes):
+                node.color = _mix(top, bottom, i / float(max(1, self.n - 1)))
+        except Exception:
+            pass
+
+
+class TVBoard:
+    """FIFA-style 3D broadcast scoreboard (top-left): glossy gold bevel,
+    indigo glass body, black clock block, team colour tabs, white score
+    boxes with depth, drop shadow, a glowing green 'Live' tag and a light
+    sweep that runs over it every few seconds."""
+
+    L, YC = 14, -72
+    GOLD_T, GOLD_B = (1.0, 0.94, 0.58), (0.74, 0.50, 0.06)
+    BODY_T, BODY_B = (0.16, 0.22, 0.52), (0.02, 0.03, 0.14)
+    BOX_T, BOX_B = (1.0, 1.0, 1.0), (0.70, 0.74, 0.86)
+    HI_T, HI_B = (1.0, 0.92, 0.45), (0.95, 0.70, 0.08)
+    LIVE = (0.30, 1.0, 0.42)
 
     def __init__(self, names, colors, timed: bool) -> None:
-        L, y0 = self.L, self.Y0
+        L, yc = self.L, self.YC
         self.items = []
 
-        def R(cx, cy, w, h, col):
-            r = _Rect(cx, cy, w, h, col)
-            self.items.extend(r.items)
-            return r
+        def G(cx, cy, w, h, top, bottom, n=4, op=1.0):
+            g = _Grad(cx, cy, w, h, top, bottom, n, op)
+            self.items.extend(g.items)
+            return g
 
         def T(txt, pos, scale, col, shadow=0.0):
             n = _tvtext(txt, pos, scale, col, shadow=shadow)
             self.items.append((n, pos))
             return n
 
-        R(L + 160, y0, 322, 58, self.GOLD)
-        R(L + 160, y0, 318, 54, self.NAVY)
-        R(L + 45, y0, 90, 54, (0.0, 0.0, 0.0))
-        R(L + 97, y0, 6, 54, colors[0])
-        R(L + 309, y0, 6, 54, colors[1])
-        self.box_a = R(L + 176, y0, 30, 42, self.WHITE_BOX)
-        self.box_b = R(L + 210, y0, 30, 42, self.WHITE_BOX)
-        self.clock = T('00:00', (L + 45, y0 + 7), 1.1, (1, 1, 1), 1.0)
+        def T3(txt, pos, scale, col, depth=3):
+            """Extruded (3D) text: dark layers behind + bright face."""
+            layers = []
+            for k in range(depth, 0, -1):
+                layers.append(T(txt, (pos[0] + k * 1.3, pos[1] - k * 1.3),
+                                scale, (0.0, 0.0, 0.06)))
+            layers.append(T(txt, pos, scale, col))
+            return layers
+
+        # ---- drop shadow (depth) ----
+        for off, op in ((3, 0.40), (6, 0.22), (9, 0.10)):
+            sh = _strip(L + 190 + off, yc - off - 1, 380, 70, (0, 0, 0), op)
+            if sh is not None:
+                self.items.append((sh, (L + 190 + off, yc - off - 1)))
+        # ---- gold bevel frame + indigo glass body ----
+        G(L + 190, yc, 380, 70, self.GOLD_T, self.GOLD_B, 5)
+        G(L + 190, yc, 374, 62, self.BODY_T, self.BODY_B, 7)
+        gloss = _strip(L + 190, yc + 17, 374, 26, (1, 1, 1), 0.10)
+        if gloss is not None:
+            self.items.append((gloss, (L + 190, yc + 17)))
+        # ---- clock block ----
+        G(L + 50, yc, 92, 56, (0.20, 0.20, 0.26), (0.0, 0.0, 0.0), 4)
+        # ---- team colour tabs ----
+        G(L + 103, yc, 8, 56, colors[0], _mix(colors[0], (0, 0, 0), 0.5), 3)
+        G(L + 371, yc, 8, 56, colors[1], _mix(colors[1], (0, 0, 0), 0.5), 3)
+        # ---- score boxes (white glass with depth) ----
+        for cx in (205, 268):
+            sh = _strip(L + cx + 2, yc - 3, 42, 48, (0, 0, 0), 0.45)
+            if sh is not None:
+                self.items.append((sh, (L + cx + 2, yc - 3)))
+        self.box_a = G(L + 205, yc, 40, 46, self.BOX_T, self.BOX_B, 4)
+        self.box_b = G(L + 268, yc, 40, 46, self.BOX_T, self.BOX_B, 4)
+        # ---- texts ----
+        clk = T3('00:00', (L + 50, yc + 9), 1.15, (1, 1, 1), 2)
+        self.clock = clk[-1]
+        self._clock_layers = clk
         self.half = T('1ST HALF' if timed else 'LIVE',
-                      (L + 45, y0 - 17), 0.42, self.GOLD, 1.0)
-        T(names[0], (L + 133, y0), 1.2, (1, 1, 1), 1.0)
-        T(names[1], (L + 262, y0), 1.2, (1, 1, 1), 1.0)
-        ink = (0.04, 0.06, 0.18)
-        self.sa = T('0', (L + 176, y0), 1.9, ink)
-        self.sb = T('0', (L + 210, y0), 1.9, ink)
+                      (L + 50, yc - 17), 0.42, (1.0, 0.82, 0.2), 1.0)
+        T3(names[0], (L + 150, yc), 1.4, (1, 1, 1))
+        T3(names[1], (L + 330, yc), 1.4, (1, 1, 1))
+        T('-', (L + 236, yc), 1.5, (1.0, 0.82, 0.2), 0.0)
+        ink = (0.04, 0.06, 0.20)
+        sa = [T('0', (L + 205 + 1.6, yc - 1.6), 1.95, (0.55, 0.60, 0.78)),
+              T('0', (L + 205, yc), 1.95, ink)]
+        sb = [T('0', (L + 268 + 1.6, yc - 1.6), 1.95, (0.55, 0.60, 0.78)),
+              T('0', (L + 268, yc), 1.95, ink)]
+        self._sa, self._sb = sa, sb
+        self.sa, self.sb = sa[-1], sb[-1]
         self._a = self._b = 0
+        self._live_tag()
         self._intro()
+        # light sweep every few seconds
+        self._shine_timer = bs.Timer(8.0, bs.WeakCall(self._shine), repeat=True)
+        bs.timer(2.4, bs.WeakCall(self._shine))
+
+    # ---- glowing green "Live" tag above the board ----
+    def _live_tag(self) -> None:
+        L = self.L
+        txt, pos = '\u25cfLive', (L + 4, -15)
+        try:
+            for dx, dy in ((-1.6, 0), (1.6, 0), (0, -1.6), (0, 1.6),
+                           (-1.2, -1.2), (1.2, 1.2), (-1.2, 1.2), (1.2, -1.2)):
+                p = (pos[0] + dx, pos[1] + dy)
+                n = _tvtext(txt, p, 0.95, (0.1, 0.9, 0.25, 0.30), h='left',
+                            flat=1.0)
+                self.items.append((n, p))
+            main = _tvtext(txt, pos, 0.95, self.LIVE, h='left', flat=1.0,
+                           shadow=0.0)
+            self.items.append((main, pos))
+            bs.animate_array(main, 'color', 3, {
+                0.0: self.LIVE, 0.7: (0.80, 1.0, 0.85), 1.4: self.LIVE},
+                loop=True)
+        except Exception:
+            babase.print_exception()
 
     def _intro(self) -> None:
+        """Pieces fly in from the left with a small overshoot."""
         try:
             for n, (x, y) in self.items:
-                delay = max(0.0, (x - self.L) / 330.0) * 0.40
-                n.position = (x - 460, y)
+                delay = max(0.0, (x - self.L) / 380.0) * 0.40
+                n.position = (x - 480, y)
                 bs.animate_array(n, 'position', 2, {
-                    0.0: (x - 460, y), delay: (x - 460, y),
+                    0.0: (x - 480, y), delay: (x - 480, y),
                     delay + 0.42: (x + 12, y), delay + 0.56: (x, y)})
         except Exception:
             babase.print_exception()
 
+    def _shine(self) -> None:
+        """Glossy light sweep over the whole board."""
+        try:
+            L, yc = self.L, self.YC
+            n = _strip(L - 30, yc, 28, 62, (1, 1, 1), 0.0)
+            if n is None:
+                return
+            bs.animate_array(n, 'position', 2, {
+                0.0: (L - 30, yc), 0.9: (L + 410, yc)})
+            bs.animate(n, 'opacity', {0.0: 0.0, 0.15: 0.38, 0.75: 0.38,
+                                      0.9: 0.0})
+            bs.timer(1.0, bs.Call(_kill_node, n))
+        except Exception:
+            pass
+
     def set_scores(self, a: int, b: int) -> None:
-        for node, box, new, old in ((self.sa, self.box_a, a, self._a),
-                                    (self.sb, self.box_b, b, self._b)):
+        for layers, box, new, old in ((self._sa, self.box_a, a, self._a),
+                                      (self._sb, self.box_b, b, self._b)):
             try:
-                node.text = str(new)
+                for node in layers:
+                    node.text = str(new)
                 if new != old:
-                    bs.animate(node, 'scale', {0: 3.2, 0.4: 1.9})
-                    box.set_color(self.GOLD)
-                    bs.timer(3.0, bs.Call(box.set_color, self.WHITE_BOX))
+                    for node in layers:
+                        bs.animate(node, 'scale', {0: 3.4, 0.45: 1.95})
+                    box.set_pair(self.HI_T, self.HI_B)
+                    bs.timer(3.0, bs.Call(box.set_pair, self.BOX_T,
+                                          self.BOX_B))
             except Exception:
                 pass
         self._a, self._b = a, b
@@ -444,7 +575,9 @@ class TVBoard:
     def set_time(self, seconds, label: str) -> None:
         seconds = max(0, int(seconds))
         try:
-            self.clock.text = '%02d:%02d' % (seconds // 60, seconds % 60)
+            t = '%02d:%02d' % (seconds // 60, seconds % 60)
+            for n in self._clock_layers:
+                n.text = t
             self.half.text = label
         except Exception:
             pass
@@ -806,8 +939,27 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         except Exception:
             pass
 
+    def _show_scoreboard_info(self) -> None:
+        """Stock top-left game title + 'Score 10 Goals.' text: removed (the
+        scoreboard has its own 'Live' tag instead)."""
+        return
+
+    def _hide_game_info(self) -> None:
+        try:
+            for node in bs.getnodes():
+                if node.getnodetype() != 'text':
+                    continue
+                t = str(node.text).lower()
+                if (t in (self.name.lower(), 'soccer') or
+                        ('score' in t and 'goal' in t)):
+                    node.scale = 0.0
+        except Exception:
+            pass
+
     def on_begin(self) -> None:
         super().on_begin()
+        bs.timer(0.2, self._hide_game_info)
+        bs.timer(1.5, self._hide_game_info)
         self._shrunk = []
         self._shrink_title()
         bs.timer(0.3, self._shrink_title)
