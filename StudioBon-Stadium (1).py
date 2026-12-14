@@ -49,6 +49,9 @@ FORCE_PICKUP = True
 NO_BOMBS = True
 FORCE_DAMAGE = True
 TEAM_NAMES = ('FCB', 'RMA')
+BALL_SPRITE = True            # real black/white football look (emoji sprite on a white ball)
+BALL_SPRITE_SCALE = 0.018     # size of the football picture (raise = bigger)
+BALL_SPRITE_TEXT = '\u26bd'
 WALL_DARK = 0.07
 WALL_GLOW = (0.0, 0.32, 1.0)
 WALL_GLOW_I = 0.38
@@ -646,7 +649,8 @@ class Ball(bs.Actor):
         self.spawn_pos = (position[0], position[1]+0.5, position[2])
         self.node = bs.newnode('prop',delegate=self,attrs={
             'mesh': activity.ball_model,
-            'color_texture': activity.ball_tex,
+            'color_texture': (bs.gettexture('white') if BALL_SPRITE
+                              else activity.ball_tex),
             'body': 'sphere',
             'body_scale': self.scale,
             'mesh_scale': self.mesh_scale,
@@ -659,6 +663,34 @@ class Ball(bs.Actor):
             'gravity_scale': 0
             })
         bs.animate(self.node, 'mesh_scale', {0:0, 0.2:0.33, 0.26:self.mesh_scale})
+        self._sprite = None
+        if BALL_SPRITE:
+            try:
+                self._sprite = bs.newnode('text', owner=self.node, attrs={
+                    'text': BALL_SPRITE_TEXT, 'in_world': True,
+                    'h_align': 'center', 'v_align': 'center',
+                    'color': (1.0, 1.0, 1.0), 'flatness': 1.0,
+                    'shadow': 0.0, 'scale': 0.0,
+                    'position': self.spawn_pos})
+                bs.animate(self._sprite, 'scale', {
+                    0: 0.0, 0.2: BALL_SPRITE_SCALE * 1.3,
+                    0.26: BALL_SPRITE_SCALE})
+                self._sprite_timer = bs.Timer(
+                    0.016, bs.WeakCall(self._sprite_follow), repeat=True)
+            except Exception:
+                babase.print_exception()
+                self._sprite = None
+
+    def _sprite_follow(self) -> None:
+        """Keep the football picture on the ball, pushed slightly towards
+        the camera so the white ball body never hides it."""
+        try:
+            if not self.node or self._sprite is None:
+                return
+            x, y, z = self.node.position
+            self._sprite.position = (x, y + 0.41, z + 0.29)
+        except Exception:
+            pass
 
     def handlemessage(self, msg: Any) -> Any:
         if isinstance(msg, bs.DieMessage):
@@ -916,8 +948,15 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             conditions=('they_have_material', self.ball_material),
             actions=(('modify_part_collision', 'collide', True),
                      ('modify_part_collision', 'physical', True)))
+        # players (characters) are held inside by the very same walls
         self.ball_wall_material.add_actions(
-            conditions=('they_dont_have_material', self.ball_material),
+            conditions=('they_have_material', shared.player_material),
+            actions=(('modify_part_collision', 'collide', True),
+                     ('modify_part_collision', 'physical', True)))
+        self.ball_wall_material.add_actions(
+            conditions=(('they_dont_have_material', self.ball_material),
+                        'and',
+                        ('they_dont_have_material', shared.player_material)),
             actions=('modify_part_collision', 'collide', False))
         self.solid_material = bs.Material()
         self.solid_material.add_actions(
