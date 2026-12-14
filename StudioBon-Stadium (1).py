@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from typing import Any, Sequence, Dict, Type, List, Optional, Union
 
 
-
 PITCH_L = 9.0
 PITCH_W = 4.9
 STRIPES = 11
@@ -49,9 +48,6 @@ FORCE_PICKUP = True
 NO_BOMBS = True
 FORCE_DAMAGE = True
 TEAM_NAMES = ('FCB', 'RMA')
-BALL_SPRITE = True            # real black/white football look (emoji sprite on a white ball)
-BALL_SPRITE_SCALE = 0.018     # size of the football picture (raise = bigger)
-BALL_SPRITE_TEXT = '\u26bd'
 WALL_DARK = 0.07
 WALL_GLOW = (0.0, 0.32, 1.0)
 WALL_GLOW_I = 0.38
@@ -324,13 +320,11 @@ class GoalBanner:
 
 
 class HalfCard:
-    """Under the scoreboard: small gold line + rounded pill announcing the
-    second half, with the same FIFA style open / pop / sweep / fold motion."""
 
     def __init__(self, text='\u26bd 2nd Half') -> None:
         cx, cy = TVBoard.L + 190, -131
         c = Card(attach='topLeft')
-        c.frame(cx, cy - 22, 120, 3, _GOLD)              # small gold line
+        c.frame(cx, cy - 22, 120, 3, _GOLD)
         c.pill_frame(cx, cy, 198, 30, _GOLD)
         c.pill_frame(cx, cy, 192, 24, _NAVY)
         c.text(text, (cx, cy), 0.95, (1, 1, 1))
@@ -399,7 +393,6 @@ def _kill_node(node) -> None:
 
 
 def _strip(cx, cy, w, h, color, opacity=1.0):
-    """Top-left attached tinted image strip (no fallback) or None."""
     try:
         return bs.newnode('image', attrs={
             'texture': bs.gettexture('white'), 'color': color,
@@ -415,8 +408,6 @@ def _mix(c1, c2, t):
 
 
 class _Grad:
-    """Vertical colour gradient block (gives the 3D / glossy look).
-    Falls back to a flat rectangle if tinted images are not available."""
 
     def __init__(self, cx, cy, w, h, top, bottom, n=4, opacity=1.0) -> None:
         self.nodes = []
@@ -448,10 +439,6 @@ class _Grad:
 
 
 class TVBoard:
-    """FIFA-style 3D broadcast scoreboard (top-left): glossy gold bevel,
-    indigo glass body, black clock block, team colour tabs, white score
-    boxes with depth, drop shadow, a glowing green 'Live' tag and a light
-    sweep that runs over it every few seconds."""
 
     L, YC = 14, -72
     GOLD_T, GOLD_B = (1.0, 0.94, 0.58), (0.74, 0.50, 0.06)
@@ -475,7 +462,6 @@ class TVBoard:
             return n
 
         def T3(txt, pos, scale, col, depth=3):
-            """Extruded (3D) text: dark layers behind + bright face."""
             layers = []
             for k in range(depth, 0, -1):
                 layers.append(T(txt, (pos[0] + k * 1.3, pos[1] - k * 1.3),
@@ -483,30 +469,24 @@ class TVBoard:
             layers.append(T(txt, pos, scale, col))
             return layers
 
-        # ---- drop shadow (depth) ----
         for off, op in ((3, 0.40), (6, 0.22), (9, 0.10)):
             sh = _strip(L + 190 + off, yc - off - 1, 380, 70, (0, 0, 0), op)
             if sh is not None:
                 self.items.append((sh, (L + 190 + off, yc - off - 1)))
-        # ---- gold bevel frame + indigo glass body ----
         G(L + 190, yc, 380, 70, self.GOLD_T, self.GOLD_B, 5)
         G(L + 190, yc, 374, 62, self.BODY_T, self.BODY_B, 7)
         gloss = _strip(L + 190, yc + 17, 374, 26, (1, 1, 1), 0.10)
         if gloss is not None:
             self.items.append((gloss, (L + 190, yc + 17)))
-        # ---- clock block ----
         G(L + 50, yc, 92, 56, (0.20, 0.20, 0.26), (0.0, 0.0, 0.0), 4)
-        # ---- team colour tabs ----
         G(L + 103, yc, 8, 56, colors[0], _mix(colors[0], (0, 0, 0), 0.5), 3)
         G(L + 371, yc, 8, 56, colors[1], _mix(colors[1], (0, 0, 0), 0.5), 3)
-        # ---- score boxes (white glass with depth) ----
         for cx in (205, 268):
             sh = _strip(L + cx + 2, yc - 3, 42, 48, (0, 0, 0), 0.45)
             if sh is not None:
                 self.items.append((sh, (L + cx + 2, yc - 3)))
         self.box_a = G(L + 205, yc, 40, 46, self.BOX_T, self.BOX_B, 4)
         self.box_b = G(L + 268, yc, 40, 46, self.BOX_T, self.BOX_B, 4)
-        # ---- texts ----
         clk = T3('00:00', (L + 50, yc + 9), 1.15, (1, 1, 1), 2)
         self.clock = clk[-1]
         self._clock_layers = clk
@@ -525,11 +505,9 @@ class TVBoard:
         self._a = self._b = 0
         self._live_tag()
         self._intro()
-        # light sweep every few seconds
         self._shine_timer = bs.Timer(8.0, bs.WeakCall(self._shine), repeat=True)
         bs.timer(2.4, bs.WeakCall(self._shine))
 
-    # ---- glowing green "Live" tag above the board ----
     def _live_tag(self) -> None:
         L = self.L
         DOT = '\u25cf'
@@ -538,7 +516,7 @@ class TVBoard:
                 (-1.2, -1.2), (1.2, 1.2), (-1.2, 1.2), (1.2, -1.2))
         try:
             live_pos, dot_pos = (L + 22, -15), (L + 10, -15)
-            for dx, dy in offs:                       # glow around "Live"
+            for dx, dy in offs:
                 p = (live_pos[0] + dx, live_pos[1] + dy)
                 n = _tvtext('Live', p, 0.95, halo, h='left', flat=1.0)
                 self.items.append((n, p))
@@ -548,7 +526,6 @@ class TVBoard:
             bs.animate_array(live, 'color', 3, {
                 0.0: self.LIVE, 0.7: (0.80, 1.0, 0.85), 1.4: self.LIVE},
                 loop=True)
-            # the dot (and its glow) blink on / off like a real "on air" light
             blink = []
             for dx, dy in offs:
                 p = (dot_pos[0] + dx, dot_pos[1] + dy)
@@ -567,7 +544,6 @@ class TVBoard:
             babase.print_exception()
 
     def _intro(self) -> None:
-        """Pieces fly in from the left with a small overshoot."""
         try:
             for n, (x, y) in self.items:
                 delay = max(0.0, (x - self.L) / 380.0) * 0.40
@@ -579,7 +555,6 @@ class TVBoard:
             babase.print_exception()
 
     def _shine(self) -> None:
-        """Glossy light sweep over the whole board."""
         try:
             L, yc = self.L, self.YC
             n = _strip(L - 30, yc, 28, 62, (1, 1, 1), 0.0)
@@ -649,8 +624,7 @@ class Ball(bs.Actor):
         self.spawn_pos = (position[0], position[1]+0.5, position[2])
         self.node = bs.newnode('prop',delegate=self,attrs={
             'mesh': activity.ball_model,
-            'color_texture': (bs.gettexture('white') if BALL_SPRITE
-                              else activity.ball_tex),
+            'color_texture': activity.ball_tex,
             'body': 'sphere',
             'body_scale': self.scale,
             'mesh_scale': self.mesh_scale,
@@ -663,34 +637,6 @@ class Ball(bs.Actor):
             'gravity_scale': 0
             })
         bs.animate(self.node, 'mesh_scale', {0:0, 0.2:0.33, 0.26:self.mesh_scale})
-        self._sprite = None
-        if BALL_SPRITE:
-            try:
-                self._sprite = bs.newnode('text', owner=self.node, attrs={
-                    'text': BALL_SPRITE_TEXT, 'in_world': True,
-                    'h_align': 'center', 'v_align': 'center',
-                    'color': (1.0, 1.0, 1.0), 'flatness': 1.0,
-                    'shadow': 0.0, 'scale': 0.0,
-                    'position': self.spawn_pos})
-                bs.animate(self._sprite, 'scale', {
-                    0: 0.0, 0.2: BALL_SPRITE_SCALE * 1.3,
-                    0.26: BALL_SPRITE_SCALE})
-                self._sprite_timer = bs.Timer(
-                    0.016, bs.WeakCall(self._sprite_follow), repeat=True)
-            except Exception:
-                babase.print_exception()
-                self._sprite = None
-
-    def _sprite_follow(self) -> None:
-        """Keep the football picture on the ball, pushed slightly towards
-        the camera so the white ball body never hides it."""
-        try:
-            if not self.node or self._sprite is None:
-                return
-            x, y, z = self.node.position
-            self._sprite.position = (x, y + 0.41, z + 0.29)
-        except Exception:
-            pass
 
     def handlemessage(self, msg: Any) -> Any:
         if isinstance(msg, bs.DieMessage):
@@ -948,7 +894,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             conditions=('they_have_material', self.ball_material),
             actions=(('modify_part_collision', 'collide', True),
                      ('modify_part_collision', 'physical', True)))
-        # players (characters) are held inside by the very same walls
         self.ball_wall_material.add_actions(
             conditions=('they_have_material', shared.player_material),
             actions=(('modify_part_collision', 'collide', True),
@@ -1013,8 +958,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             pass
 
     def _show_scoreboard_info(self) -> None:
-        """Stock top-left game title + 'Score 10 Goals.' text: removed (the
-        scoreboard has its own 'Live' tag instead)."""
         return
 
     def _hide_game_info(self) -> None:
@@ -1305,7 +1248,7 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             for z in (-hw, hw):
                 self._solid((x, (top + 0.1) / 2, z), (dx, top + 0.1, 0.2))
 
-        WHITE_F = (1.0, 0.50, 0.50)       # the 3 main posts: light red
+        WHITE_F = (1.0, 0.50, 0.50)
         RED = (0.86, 0.16, 0.16)
         TAN = (0.78, 0.62, 0.30)
         NET = (0.95, 0.96, 0.98)
@@ -1651,8 +1594,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         self.end(results=results)
 
     def _match_frac(self) -> float:
-        """0..1 progress of the match, from smooth scene time (so it follows
-        slow-motion / any game speed exactly)."""
         t0 = getattr(self, '_tv_t0', None)
         if t0 is None or self.time_limit <= 0:
             return 0.0
@@ -1663,8 +1604,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         return frac
 
     def _clock_tick(self) -> None:
-        """Runs ~30x per second so the match seconds count up one by one
-        (00:00 -> 90:00) instead of jumping."""
         board = getattr(self, 'tv_board', None)
         if board is None or self.time_limit <= 0:
             return
@@ -1686,7 +1625,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         if lt in (0, 1) and self.ball is not None and not self.has_ended():
             self.poss[lt] += 0.25
         if self.time_limit > 0:
-            # real game length (any speed / slow-motion) mapped onto 0:00-90:00
             frac = self._match_frac()
             if frac >= 1.0:
                 label = 'FULL TIME'
@@ -1970,4 +1908,3 @@ except Exception:
         bs._map.register_map(SoccerMap)
     except Exception:
         babase.print_exception()
-
