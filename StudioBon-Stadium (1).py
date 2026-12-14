@@ -114,21 +114,21 @@ _GOLD = (1.0, 0.82, 0.2)
 _NAVY = (0.03, 0.06, 0.16)
 
 
-def _img_rect(cx, cy, w, h, color, opacity=1.0):
+def _img_rect(cx, cy, w, h, color, opacity=1.0, attach='center'):
     try:
         return bs.newnode('image', attrs={
             'texture': bs.gettexture('white'), 'color': color,
-            'attach': 'center', 'position': (cx, cy), 'scale': (w, h),
+            'attach': attach, 'position': (cx, cy), 'scale': (w, h),
             'opacity': opacity})
     except Exception:
         return None
 
 
-def _img_circle(cx, cy, d, color, opacity=1.0):
+def _img_circle(cx, cy, d, color, opacity=1.0, attach='center'):
     try:
         return bs.newnode('image', attrs={
             'texture': bs.gettexture('circle'), 'color': color,
-            'attach': 'center', 'position': (cx, cy), 'scale': (d, d),
+            'attach': attach, 'position': (cx, cy), 'scale': (d, d),
             'opacity': opacity})
     except Exception:
         return None
@@ -136,22 +136,23 @@ def _img_circle(cx, cy, d, color, opacity=1.0):
 
 class Card:
 
-    def __init__(self) -> None:
+    def __init__(self, attach='center') -> None:
+        self.attach = attach
         self.frames = []
         self.pills = []
         self.items = []
         self.fx = []
 
     def frame(self, cx, cy, w, h, color):
-        r = _Rect(cx, cy, w, h, color, attach='center', pitch=34.0, gscale=2.3)
+        r = _Rect(cx, cy, w, h, color, attach=self.attach, pitch=34.0, gscale=2.3)
         self.frames.append((r, cx, cy, w, h))
         return r
 
     def pill_frame(self, cx, cy, w, h, color):
         m = w - h
-        mid = _img_rect(cx, cy, m, h, color)
-        cl = _img_circle(cx - m / 2, cy, h, color)
-        cr = _img_circle(cx + m / 2, cy, h, color)
+        mid = _img_rect(cx, cy, m, h, color, attach=self.attach)
+        cl = _img_circle(cx - m / 2, cy, h, color, attach=self.attach)
+        cr = _img_circle(cx + m / 2, cy, h, color, attach=self.attach)
         if mid is None or cl is None or cr is None:
             for n in (mid, cl, cr):
                 _kill_node(n)
@@ -160,14 +161,15 @@ class Card:
         return None
 
     def rect(self, cx, cy, w, h, color):
-        r = _Rect(cx, cy, w, h, color, attach='center')
+        r = _Rect(cx, cy, w, h, color, attach=self.attach)
         for n, p in r.items:
             self.items.append((n, p, 'r', None))
         return r
 
     def text(self, txt, pos, scale, color, h='center', maxw=0.0):
+        ha, va = _ATTACH.get(self.attach, ('center', 'center'))
         n = _tvtext(txt, pos, scale, color, h=h, shadow=1.0,
-                    hatt='center', vatt='center', maxw=maxw)
+                    hatt=ha, vatt=va, maxw=maxw)
         self.items.append((n, pos, 't', scale))
         return n
 
@@ -180,7 +182,7 @@ class Card:
                 'tint_texture': icon['tint_texture'],
                 'tint_color': icon['tint_color'],
                 'tint2_color': icon['tint2_color'],
-                'attach': 'center', 'position': pos,
+                'attach': self.attach, 'position': pos,
                 'scale': (size, size)})
         except Exception:
             return None
@@ -188,17 +190,17 @@ class Card:
         return img
 
     def flash(self, cx, cy, w, h) -> None:
-        n = _img_rect(cx, cy, w + 14, h + 8, (1, 1, 1), 0.0)
+        n = _img_rect(cx, cy, w + 14, h + 8, (1, 1, 1), 0.0, self.attach)
         if n is not None:
             self.fx.append((n, 'flash', (cx, cy, w, h)))
 
     def shine(self, cx, cy, w, h) -> None:
-        n = _img_rect(cx - w / 2 - 30, cy, 38, h, (1, 1, 1), 0.0)
+        n = _img_rect(cx - w / 2 - 30, cy, 38, h, (1, 1, 1), 0.0, self.attach)
         if n is not None:
             self.fx.append((n, 'shine', (cx, cy, w, h)))
 
     def shine_in(self, cx, cy, w, h) -> None:
-        n = _img_rect(cx - w / 2 + h, cy, 30, h - 10, (1, 1, 1), 0.0)
+        n = _img_rect(cx - w / 2 + h, cy, 30, h - 10, (1, 1, 1), 0.0, self.attach)
         if n is not None:
             self.fx.append((n, 'shine_in', (cx, cy, w, h)))
 
@@ -316,6 +318,21 @@ class GoalBanner:
         c.flash(0, y0, 652, 104)
         c.shine(0, y0, 652, 104)
         c.play(hold=2.0)
+
+
+class HalfCard:
+    """Under the scoreboard: small gold line + rounded pill announcing the
+    second half, with the same FIFA style open / pop / sweep / fold motion."""
+
+    def __init__(self, text='\u26bd 2nd Half') -> None:
+        cx, cy = TVBoard.L + 190, -131
+        c = Card(attach='topLeft')
+        c.frame(cx, cy - 22, 120, 3, _GOLD)              # small gold line
+        c.pill_frame(cx, cy, 198, 30, _GOLD)
+        c.pill_frame(cx, cy, 192, 24, _NAVY)
+        c.text(text, (cx, cy), 0.95, (1, 1, 1))
+        c.shine_in(cx, cy, 192, 24)
+        c.play(hold=2.8)
 
 
 class StatsBars:
@@ -512,20 +529,37 @@ class TVBoard:
     # ---- glowing green "Live" tag above the board ----
     def _live_tag(self) -> None:
         L = self.L
-        txt, pos = '\u25cfLive', (L + 4, -15)
+        DOT = '\u25cf'
+        halo = (0.1, 0.9, 0.25, 0.30)
+        offs = ((-1.6, 0), (1.6, 0), (0, -1.6), (0, 1.6),
+                (-1.2, -1.2), (1.2, 1.2), (-1.2, 1.2), (1.2, -1.2))
         try:
-            for dx, dy in ((-1.6, 0), (1.6, 0), (0, -1.6), (0, 1.6),
-                           (-1.2, -1.2), (1.2, 1.2), (-1.2, 1.2), (1.2, -1.2)):
-                p = (pos[0] + dx, pos[1] + dy)
-                n = _tvtext(txt, p, 0.95, (0.1, 0.9, 0.25, 0.30), h='left',
-                            flat=1.0)
+            live_pos, dot_pos = (L + 22, -15), (L + 10, -15)
+            for dx, dy in offs:                       # glow around "Live"
+                p = (live_pos[0] + dx, live_pos[1] + dy)
+                n = _tvtext('Live', p, 0.95, halo, h='left', flat=1.0)
                 self.items.append((n, p))
-            main = _tvtext(txt, pos, 0.95, self.LIVE, h='left', flat=1.0,
-                           shadow=0.0)
-            self.items.append((main, pos))
-            bs.animate_array(main, 'color', 3, {
+            live = _tvtext('Live', live_pos, 0.95, self.LIVE, h='left',
+                           flat=1.0, shadow=0.0)
+            self.items.append((live, live_pos))
+            bs.animate_array(live, 'color', 3, {
                 0.0: self.LIVE, 0.7: (0.80, 1.0, 0.85), 1.4: self.LIVE},
                 loop=True)
+            # the dot (and its glow) blink on / off like a real "on air" light
+            blink = []
+            for dx, dy in offs:
+                p = (dot_pos[0] + dx, dot_pos[1] + dy)
+                n = _tvtext(DOT, p, 0.95, halo, h='center', flat=1.0)
+                self.items.append((n, p))
+                blink.append(n)
+            dot = _tvtext(DOT, dot_pos, 0.95, self.LIVE, h='center',
+                          flat=1.0, shadow=0.0)
+            self.items.append((dot, dot_pos))
+            blink.append(dot)
+            for n in blink:
+                bs.animate(n, 'scale', {
+                    0.0: 0.95, 0.55: 0.95, 0.65: 0.0001, 1.05: 0.0001,
+                    1.15: 0.95}, loop=True)
         except Exception:
             babase.print_exception()
 
@@ -1008,6 +1042,7 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
                     self.time_limit > 0)
                 self._tv_elapsed = 0.0
                 self.poss = [0.0, 0.0]
+                self._half_shown = False
                 self.goal_stats = {}
                 self._card_until = 0.0
                 self._tv_timer = bs.Timer(0.25, bs.WeakCall(self._tv_tick),
@@ -1227,7 +1262,7 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             for z in (-hw, hw):
                 self._solid((x, (top + 0.1) / 2, z), (dx, top + 0.1, 0.2))
 
-        WHITE_F = (0.97, 0.97, 0.97)
+        WHITE_F = (1.0, 0.50, 0.50)       # the 3 main posts: light red
         RED = (0.86, 0.16, 0.16)
         TAN = (0.78, 0.62, 0.30)
         NET = (0.95, 0.96, 0.98)
@@ -1587,16 +1622,24 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         if lt in (0, 1) and self.ball is not None and not self.has_ended():
             self.poss[lt] += 0.25
         if self.time_limit > 0:
+            # real game length (any speed / slow-motion) mapped onto 0:00-90:00
+            frac = min(1.0, self._tv_elapsed / float(self.time_limit))
             left = getattr(self, '_standard_time_limit_time', None)
-            if left is None:
-                left = max(0.0, self.time_limit - self._tv_elapsed)
-            if left <= 0:
+            if (left is not None and left <= 0) or self.has_ended():
+                frac = 1.0
+            if frac >= 1.0:
                 label = 'FULL TIME'
-            elif left > self.time_limit / 2:
-                label = '1ST HALF'
-            else:
+            elif frac >= 0.5:
                 label = '2ND HALF'
-            board.set_time(left, label)
+            else:
+                label = '1ST HALF'
+            board.set_time(frac * 5400.0, label)
+            if frac >= 0.5 and not self._half_shown and frac < 1.0:
+                self._half_shown = True
+                try:
+                    HalfCard()
+                except Exception:
+                    babase.print_exception()
         else:
             board.set_time(self._tv_elapsed, 'LIVE')
 
