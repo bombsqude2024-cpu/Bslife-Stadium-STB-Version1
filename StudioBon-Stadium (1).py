@@ -1043,6 +1043,10 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
                 self._tv_elapsed = 0.0
                 self.poss = [0.0, 0.0]
                 self._half_shown = False
+                self._tv_t0 = bs.time()
+                self._tv_label = '1ST HALF'
+                self._clock_timer = bs.Timer(
+                    0.033, bs.WeakCall(self._clock_tick), repeat=True)
                 self.goal_stats = {}
                 self._card_until = 0.0
                 self._tv_timer = bs.Timer(0.25, bs.WeakCall(self._tv_tick),
@@ -1607,6 +1611,27 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             results.set_team_score(team, team.score)
         self.end(results=results)
 
+    def _match_frac(self) -> float:
+        """0..1 progress of the match, from smooth scene time (so it follows
+        slow-motion / any game speed exactly)."""
+        t0 = getattr(self, '_tv_t0', None)
+        if t0 is None or self.time_limit <= 0:
+            return 0.0
+        frac = min(1.0, max(0.0, (bs.time() - t0) / float(self.time_limit)))
+        left = getattr(self, '_standard_time_limit_time', None)
+        if (left is not None and left <= 0) or self.has_ended():
+            frac = 1.0
+        return frac
+
+    def _clock_tick(self) -> None:
+        """Runs ~30x per second so the match seconds count up one by one
+        (00:00 -> 90:00) instead of jumping."""
+        board = getattr(self, 'tv_board', None)
+        if board is None or self.time_limit <= 0:
+            return
+        board.set_time(int(self._match_frac() * 5400.0),
+                       getattr(self, '_tv_label', '1ST HALF'))
+
     def _tv_tick(self) -> None:
         board = getattr(self, 'tv_board', None)
         if board is None:
@@ -1623,17 +1648,14 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             self.poss[lt] += 0.25
         if self.time_limit > 0:
             # real game length (any speed / slow-motion) mapped onto 0:00-90:00
-            frac = min(1.0, self._tv_elapsed / float(self.time_limit))
-            left = getattr(self, '_standard_time_limit_time', None)
-            if (left is not None and left <= 0) or self.has_ended():
-                frac = 1.0
+            frac = self._match_frac()
             if frac >= 1.0:
                 label = 'FULL TIME'
             elif frac >= 0.5:
                 label = '2ND HALF'
             else:
                 label = '1ST HALF'
-            board.set_time(frac * 5400.0, label)
+            self._tv_label = label
             if frac >= 0.5 and not self._half_shown and frac < 1.0:
                 self._half_shown = True
                 try:
